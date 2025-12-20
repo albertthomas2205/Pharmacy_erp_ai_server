@@ -9,6 +9,7 @@ celery_app = Celery(
         "app.tasks.blister_tasks",
         "app.tasks.medicine_tasks",
         "app.tasks.invoice_tasks",
+        "app.tasks.dummy_invoice_tasks"
     ],
 )
 

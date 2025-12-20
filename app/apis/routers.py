@@ -1,19 +1,20 @@
 
 
-from fastapi import APIRouter, UploadFile, Depends, HTTPException
+from fastapi import APIRouter, UploadFile, Depends, HTTPException,File
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 from sqlalchemy import select
 from uuid import uuid4
 from typing import Optional, List
-
+import os
 from app.core.database import get_db
 from app.models.models import (
     Process, ProcessStatus,
     BlisterScan, MedicineDetailsExtract, DummyInvoice
 )
-
+from PIL import Image
 from app.schemas.schemas import BlisterVerifySchema,MedicineVerifySchema
-
+from app.models.models import BlisterImage
 
 from app.tasks.blister_tasks import scan_blister
 from app.tasks.medicine_tasks import lookup_medicine
@@ -22,6 +23,12 @@ from app.tasks.cleanup_tasks import soft_delete_process
 
 
 router = APIRouter(prefix="/api")
+
+
+UPLOAD_DIR = "media/blister_images"
+MAX_MP = 5  # 5 megapixels
+
+os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
 @router.post("/process/start")
@@ -51,18 +58,63 @@ async def start_process(
     return {"process_id": process_id}
 
 
+# @router.post("/blister/scan")
+# async def scan_blister_api(
+#     process_id: str,
+#     image: UploadFile
+# ):
+#     # image save logic omitted
+#     scan_blister.delay(process_id)
+
+#     return {
+#         "status": "BLISTER_SCAN_QUEUED",
+#         "process_id": process_id
+#     }
+
+
 @router.post("/blister/scan")
 async def scan_blister_api(
     process_id: str,
-    image: UploadFile
+    image: UploadFile = File(...)
 ):
-    # image save logic omitted
-    scan_blister.delay(process_id)
+    # ---------- Validate image ----------
+    try:
+        img = Image.open(image.file)
+        width, height = img.size
+        megapixels = (width * height) / 1_000_000
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid image file")
+
+    if megapixels > MAX_MP:
+        raise HTTPException(
+            status_code=413,
+            detail="Image size exceeds 5 megapixels"
+        )
+
+    # ---------- Save image ----------
+    image.file.seek(0)
+    filename = f"{uuid4().hex}_{image.filename}"
+    file_path = os.path.join(UPLOAD_DIR, filename)
+
+    with open(file_path, "wb") as f:
+        f.write(await image.read())
+
+    img_url = f"/{file_path.replace(os.sep, '/')}"
+
+    # ---------- Trigger Celery ----------
+    scan_blister.delay(
+        process_id=process_id,
+        img_url=img_url
+    )
 
     return {
         "status": "BLISTER_SCAN_QUEUED",
-        "process_id": process_id
+        "process_id": process_id,
+        "image_url": img_url,
+        "megapixels": round(megapixels, 2)
     }
+
+
 
 @router.get("/blister/results/{process_id}")
 async def get_blister_results(
@@ -104,9 +156,10 @@ async def verify_blister(
 @router.post("/medicine/lookup")
 async def lookup_medicine_api(
     process_id: str,
+    blister_id:str,
     medicine_name: str
 ):
-    lookup_medicine.delay(process_id, medicine_name)
+    lookup_medicine.delay(process_id,blister_id,medicine_name)
 
     return {"status": "MEDICINE_LOOKUP_QUEUED"}
 

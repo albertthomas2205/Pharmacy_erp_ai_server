@@ -16,9 +16,9 @@ async def get_db():
     async with AsyncSessionLocal() as session:
         yield session
 
+
 SessionLocal = sessionmaker(
     bind=engine,
     autocommit=False,
     autoflush=False
 )
-

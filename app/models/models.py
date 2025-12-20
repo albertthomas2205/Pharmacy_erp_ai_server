@@ -85,8 +85,7 @@ class BlisterScan(Base):
 class BlisterImage(Base):
     __tablename__ = "blister_images"
 
-    id = mapped_column(Integer, primary_key=True)
-
+    id = mapped_column(Integer, primary_key=True) 
     blister_scan_id = mapped_column(
         ForeignKey("blister_scans.id", ondelete="CASCADE"),
         nullable=False
@@ -114,9 +113,12 @@ class MedicineDetailsExtract(Base):
         ForeignKey("processes.id", ondelete="CASCADE"),
         nullable=False
     )
-
+    
+    blister_scan_id = mapped_column(
+        ForeignKey("blister_scans.id", ondelete="CASCADE"),
+        nullable=False
+    )
     medicine_name = mapped_column(String(255), index=True)
-
     salt_composition = mapped_column(String(255))
     hsn_code = mapped_column(String(20))
     gst_percent = mapped_column(Float)
